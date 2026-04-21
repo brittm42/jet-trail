@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Jet Trail</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a1a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      min-height: 100dvh;
+      font-family: 'Courier New', Courier, monospace;
+      color: #fff;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    h1 {
+      font-size: clamp(16px, 4vw, 26px);
+      letter-spacing: 8px;
+      margin-bottom: 10px;
+      opacity: 0.88;
+    }
+    #hud {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    #score { font-size: clamp(11px, 3vw, 15px); min-width: 72px; }
+    #best  { font-size: clamp(11px, 3vw, 15px); min-width: 72px; text-align: right; }
+    #fuel-label { font-size: clamp(9px, 2.5vw, 11px); opacity: 0.6; white-space: nowrap; letter-spacing: 1px; }
+    #energy-track {
+      flex: 1;
+      height: 13px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+    #energy-fill {
+      height: 100%;
+      border-radius: 7px;
+      transition: background-color 0.3s;
+    }
+    #canvas-wrap { position: relative; }
+    canvas { display: block; border-radius: 6px; touch-action: none; }
+
+    /* ── Overlays ── */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      border-radius: 6px;
+      cursor: pointer; /* whole overlay is clickable on start screen */
+    }
+    .overlay.hidden { display: none; }
+
+    /* start screen */
+    #start-overlay { background: rgba(0,0,0,0.52); }
+    #start-overlay h2 {
+      font-size: clamp(28px, 9vw, 48px);
+      letter-spacing: 6px;
+      color: #fff;
+      text-shadow: 0 0 20px rgba(150,220,255,0.7);
+      pointer-events: none;
+    }
+    #start-tagline {
+      font-size: clamp(10px, 3vw, 14px);
+      opacity: 0.7;
+      letter-spacing: 1px;
+      text-align: center;
+      line-height: 1.9;
+      padding: 0 16px;
+      pointer-events: none;
+    }
+    #start-best {
+      font-size: clamp(11px, 3vw, 14px);
+      opacity: 0.5;
+      letter-spacing: 2px;
+      pointer-events: none;
+    }
+    #start-prompt {
+      margin-top: 6px;
+      font-size: clamp(12px, 3.5vw, 16px);
+      letter-spacing: 4px;
+      opacity: 0.9;
+      animation: pulse 1.4s ease-in-out infinite;
+      pointer-events: none;
+    }
+    #start-controls {
+      font-size: clamp(9px, 2.5vw, 11px);
+      opacity: 0.35;
+      letter-spacing: 2px;
+      pointer-events: none;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.9; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* game-over screen */
+    #overlay { background: rgba(0,0,0,0.6); cursor: default; }
+    #overlay h2 {
+      font-size: clamp(32px, 10vw, 54px);
+      letter-spacing: 4px;
+      color: #ff4400;
+      text-shadow: 0 0 30px rgba(255,80,0,0.9);
+    }
+    #final-score { font-size: clamp(13px, 4vw, 18px); opacity: 0.85; }
+
+    .btn {
+      padding: 10px 34px;
+      font-family: inherit;
+      font-size: clamp(12px, 3.5vw, 15px);
+      letter-spacing: 3px;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 4px;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    .btn:hover  { background: rgba(255,255,255,0.2); }
+    .btn:active { background: rgba(255,255,255,0.3); }
+
+    #hint {
+      margin-top: 8px;
+      font-size: clamp(9px, 2.5vw, 11px);
+      opacity: 0.4;
+      letter-spacing: 2px;
+      text-align: center;
+      padding: 0 8px;
+    }
+  </style>
+</head>
+<body>
+  <h1>JET TRAIL</h1>
+  <div id="hud">
+    <div id="score">Score: 0</div>
+    <div id="fuel-label">FUEL</div>
+    <div id="energy-track">
+      <div id="energy-fill" style="width:100%;background:#44ee44;"></div>
+    </div>
+    <div id="best">Best: 0</div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+
+    <!-- Start screen: click anywhere on overlay to begin -->
+    <div id="start-overlay" class="overlay">
+      <div id="start-tagline">
+        Collect fuel before your energy runs out.<br>
+        Don't cross your own contrail.
+      </div>
+      <div id="start-best"></div>
+      <div id="start-prompt">▶ CLICK TO FLY</div>
+      <div id="start-controls"></div>
+    </div>
+
+    <!-- Game-over screen -->
+    <div id="overlay" class="overlay hidden">
+      <h2>CRASHED</h2>
+      <div id="final-score"></div>
+      <button id="btn-restart" class="btn">FLY AGAIN</button>
+    </div>
+  </div>
+
+  <div id="hint"></div>
+
+  <script>
+  // ── Element refs ───────────────────────────────────────────
+  const canvas       = document.getElementById('c');
+  const ctx          = canvas.getContext('2d');
+  const elScore      = document.getElementById('score');
+  const elBest       = document.getElementById('best');
+  const elFill       = document.getElementById('energy-fill');
+  const elOverlay    = document.getElementById('overlay');
+  const elFinal      = document.getElementById('final-score');
+  const elStartOv    = document.getElementById('start-overlay');
+  const elStartBest  = document.getElementById('start-best');
+  const elStartCtrl  = document.getElementById('start-controls');
+
+  // ── Responsive sizing ──────────────────────────────────────
+  const COLS = 30, ROWS = 30;
+  const RESERVED_V = 130, RESERVED_H = 16;
+  const rawSize  = Math.min(600, window.innerWidth - RESERVED_H, window.innerHeight - RESERVED_V);
+  const CELL     = Math.floor(rawSize / COLS);
+  const CANVAS_PX = CELL * COLS;
+
+  canvas.width  = CELL * COLS;
+  canvas.height = CELL * ROWS;
+  document.getElementById('hud').style.width = CANVAS_PX + 'px';
+
+  const isTouch = window.matchMedia('(pointer: coarse)').matches;
+  document.getElementById('hint').textContent = isTouch
+    ? 'SWIPE TO STEER'
+    : 'ARROW KEYS OR WASD TO STEER';
+
+  // ── Tuning constants ───────────────────────────────────────
+  const MOVE_INTERVAL   = 0.13;
+  const ENERGY_DURATION = 8;
+  const GROWTH_INTERVAL = 10;
+  const GROWTH_AMOUNT   = 2;
+  const INITIAL_TRAIL   = 5;
+  const FADING_SEGS     = 3;
+  const MIN_SWIPE_PX    = 20;
+
+  // ── Clouds (fractional coords, scaled at draw time) ────────
+  const CLOUDS = [
+    {fx:0.117, fy:0.092, fr:0.063},
+    {fx:0.383, fy:0.175, fr:0.047},
+    {fx:0.717, fy:0.080, fr:0.057},
+    {fx:0.867, fy:0.308, fr:0.042},
+    {fx:0.242, fy:0.708, fr:0.050},
+    {fx:0.600, fy:0.858, fr:0.037},
+    {fx:0.908, fy:0.658, fr:0.045},
+    {fx:0.492, fy:0.475, fr:0.030},
+  ];
+
+  // ── Colors ─────────────────────────────────────────────────
+  const SKY_TOP   = [100, 180, 230];
+  const SKY_BOT   = [180, 220, 255];
+  const CRASH_TOP = [200,  50,   0];
+  const CRASH_BOT = [255, 130,   0];
+
+  // ── Persistent state ───────────────────────────────────────
+  // localStorage wrapped in try/catch — throws in sandboxed iframes
+  function lsGet(key, def) { try { return localStorage.getItem(key) ?? def; } catch { return def; } }
+  function lsSet(key, val) { try { localStorage.setItem(key, val); } catch { /* sandboxed */ } }
+
+  let highScore = parseInt(lsGet('jettrail_best', '0'), 10);
+
+  // ── Game state ─────────────────────────────────────────────
+  let plane, currentDir, nextDir;
+  let trail;
+  let maxTrailLen, baselineTrailLen;
+  let fuelPos;
+  let energy;
+  let score;
+  let state = 'start';   // 'start' | 'playing' | 'crashing' | 'dead'
+  let crashTimer, moveTimer, growthTimer;
+  let lastTs = null;
+
+  // ── Init / restart ─────────────────────────────────────────
+  function startGame() {
+    if (state !== 'start') return;
+    elStartOv.classList.add('hidden');
+    init();
+  }
+
+  function init() {
+    plane      = { x: Math.floor(COLS / 2), y: Math.floor(ROWS / 2) };
+    currentDir = { x: 1, y: 0 };
+    nextDir    = { x: 1, y: 0 };
+    trail      = [];
+    maxTrailLen      = INITIAL_TRAIL;
+    baselineTrailLen = INITIAL_TRAIL;
+    energy      = 1.0;
+    score       = 0;
+    state       = 'playing';
+    crashTimer  = 0;
+    moveTimer   = 0;
+    growthTimer = 0;
+    spawnFuel();
+    elOverlay.classList.add('hidden');
+    updateHUD();
+  }
+
+  function spawnFuel() {
+    let x, y;
+    do {
+      x = Math.floor(Math.random() * COLS);
+      y = Math.floor(Math.random() * ROWS);
+    } while (
+      (x === plane.x && y === plane.y) ||
+      trail.some(s => s.x === x && s.y === y)
+    );
+    fuelPos = { x, y };
+  }
+
+  // ── Input ──────────────────────────────────────────────────
+  const DIR_MAP = {
+    ArrowUp:    {x:0,  y:-1}, ArrowDown:  {x:0,  y:1},
+    ArrowLeft:  {x:-1, y:0},  ArrowRight: {x:1,  y:0},
+    w:{x:0,y:-1}, s:{x:0,y:1}, a:{x:-1,y:0}, d:{x:1,y:0},
+  };
+
+  document.addEventListener('keydown', e => {
+    // Any key press on the start screen begins the game
+    if (state === 'start') { startGame(); return; }
+
+    if (e.key in DIR_MAP) {
+      e.preventDefault();
+      applyDir(DIR_MAP[e.key]);
+    }
+  });
+
+  function applyDir(d) {
+    if (!currentDir) return; // guard: direction not set yet
+    if (d.x !== -currentDir.x || d.y !== -currentDir.y) nextDir = d;
+  }
+
+  // Touch swipe on canvas
+  let touchStartX = null, touchStartY = null;
+
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (state === 'start') { startGame(); return; }
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    if (touchStartX === null) return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    touchStartX = touchStartY = null;
+    if (Math.abs(dx) < MIN_SWIPE_PX && Math.abs(dy) < MIN_SWIPE_PX) return;
+    const d = Math.abs(dx) > Math.abs(dy)
+      ? (dx > 0 ? {x:1,y:0} : {x:-1,y:0})
+      : (dy > 0 ? {x:0,y:1} : {x:0,y:-1});
+    applyDir(d);
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+  // Click the start overlay (anywhere on it) or the canvas itself
+  elStartOv.addEventListener('click', startGame);
+  canvas.addEventListener('click', () => { if (state === 'start') startGame(); });
+  document.getElementById('btn-restart').addEventListener('click', init);
+
+  // ── Update ─────────────────────────────────────────────────
+  function update(dt) {
+    if (state === 'start' || state === 'dead') return;
+
+    if (state === 'crashing') {
+      crashTimer += dt;
+      if (crashTimer > 1.8) { state = 'dead'; showOver(); }
+      return;
+    }
+
+    energy -= dt / ENERGY_DURATION;
+    if (energy <= 0) {
+      energy = 0; state = 'crashing'; crashTimer = 0; return;
+    }
+
+    growthTimer += dt;
+    if (growthTimer >= GROWTH_INTERVAL) {
+      growthTimer -= GROWTH_INTERVAL;
+      maxTrailLen += GROWTH_AMOUNT;
+    }
+
+    moveTimer += dt;
+    if (moveTimer >= MOVE_INTERVAL) {
+      moveTimer -= MOVE_INTERVAL;
+      step();
+    }
+
+    updateHUD();
+  }
+
+  function step() {
+    currentDir = nextDir;
+    const wx = (plane.x + currentDir.x + COLS) % COLS;
+    const wy = (plane.y + currentDir.y + ROWS) % ROWS;
+
+    const dangerCount = trail.length - FADING_SEGS;
+    for (let i = 0; i < dangerCount; i++) {
+      if (trail[i].x === wx && trail[i].y === wy) {
+        state = 'crashing'; crashTimer = 0; return;
+      }
+    }
+
+    trail.unshift({ x: plane.x, y: plane.y });
+    while (trail.length > maxTrailLen) trail.pop();
+
+    plane.x = wx;
+    plane.y = wy;
+
+    if (plane.x === fuelPos.x && plane.y === fuelPos.y) pickupFuel();
+  }
+
+  function pickupFuel() {
+    energy = 1.0;
+    score++;
+    if (score > highScore) {
+      highScore = score;
+      lsSet('jettrail_best', highScore);
+    }
+    const growth = maxTrailLen - baselineTrailLen;
+    const cut = Math.max(1, Math.floor(growth * 0.5));
+    maxTrailLen = Math.max(baselineTrailLen + 1, maxTrailLen - cut);
+    baselineTrailLen = maxTrailLen;
+    while (trail.length > maxTrailLen) trail.pop();
+    spawnFuel();
+  }
+
+  function updateHUD() {
+    elScore.textContent     = `Score: ${score}`;
+    elBest.textContent      = `Best: ${highScore}`;
+    elFill.style.width      = `${energy * 100}%`;
+    elFill.style.background = energy > 0.5 ? '#44ee44' : energy > 0.25 ? '#ffaa00' : '#ff3333';
+  }
+
+  function showOver() {
+    elFinal.textContent = `Score: ${score}   |   Best: ${highScore}`;
+    elOverlay.classList.remove('hidden');
+  }
+
+  // ── Helpers ────────────────────────────────────────────────
+  function ctr(gx, gy) {
+    return { x: gx * CELL + CELL / 2, y: gy * CELL + CELL / 2 };
+  }
+
+  function lerpRGB(a, b, t) {
+    t = Math.max(0, Math.min(1, t));
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * t),
+      Math.round(a[1] + (b[1] - a[1]) * t),
+      Math.round(a[2] + (b[2] - a[2]) * t),
+    ];
+  }
+  function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+
+  function roundRect(x, y, w, h, r) {
+    if (ctx.roundRect) {
+      ctx.roundRect(x, y, w, h, r);
+    } else {
+      r = Math.min(r, w / 2, h / 2);
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y,     x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x,     y + h, r);
+      ctx.arcTo(x,     y + h, x,     y,     r);
+      ctx.arcTo(x,     y,     x + w, y,     r);
+      ctx.closePath();
+    }
+  }
+
+  // ── Rendering ──────────────────────────────────────────────
+  function render() {
+    let cf = 0;
+    if (state === 'crashing') {
+      cf = Math.min(1, crashTimer / 0.7);
+    } else if (state === 'playing') {
+      cf = Math.max(0, (0.28 - energy) / 0.28) * 0.5;
+    }
+
+    const gt = ctx.createLinearGradient(0, 0, 0, CANVAS_PX);
+    gt.addColorStop(0, rgb(lerpRGB(SKY_TOP, CRASH_TOP, cf)));
+    gt.addColorStop(1, rgb(lerpRGB(SKY_BOT, CRASH_BOT, cf)));
+    ctx.fillStyle = gt;
+    ctx.fillRect(0, 0, CANVAS_PX, CANVAS_PX);
+
+    drawClouds(cf);
+    if (state === 'start') return; // only draw sky + clouds on start screen
+
+    drawTrail();
+    drawFuelCan();
+    if (state !== 'dead') drawPlane();
+  }
+
+  function drawClouds(cf) {
+    const alpha = Math.max(0.05, 1 - cf * 0.9);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle   = 'rgba(255,255,255,0.82)';
+    CLOUDS.forEach(c => {
+      const cx = c.fx * CANVAS_PX;
+      const cy = c.fy * CANVAS_PX;
+      const r  = c.fr * CANVAS_PX;
+      [[0,0,1.0,0.55],[-0.45,0.15,0.70,0.46],[0.50,0.10,0.62,0.43]].forEach(([dx,dy,rx,ry]) => {
+        ctx.beginPath();
+        ctx.ellipse(cx + dx*r, cy + dy*r, r*rx, r*ry, 0, 0, Math.PI*2);
+        ctx.fill();
+      });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTrail() {
+    if (trail.length === 0) return;
+
+    // Keep grid coords alongside pixel coords so we can detect wrap boundaries
+    const gridPts = [
+      { gx: plane.x, gy: plane.y },
+      ...trail.map(s => ({ gx: s.x, gy: s.y })),
+    ];
+    const pixPts = gridPts.map(p => ctr(p.gx, p.gy));
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap     = 'round';
+    for (let i = 0; i < pixPts.length - 1; i++) {
+      // Skip segments that cross a wrap boundary (grid distance > 1 in either axis)
+      if (Math.abs(gridPts[i].gx - gridPts[i+1].gx) > 1 ||
+          Math.abs(gridPts[i].gy - gridPts[i+1].gy) > 1) continue;
+
+      const t      = 1 - i / (pixPts.length - 1);
+      const fading = i >= trail.length - FADING_SEGS;
+      ctx.globalAlpha = fading ? t * 0.15 : 0.12 + t * 0.78;
+      ctx.lineWidth   = fading ? 1.5 : 2 + t * 6.5;
+      ctx.beginPath();
+      ctx.moveTo(pixPts[i].x,   pixPts[i].y);
+      ctx.lineTo(pixPts[i+1].x, pixPts[i+1].y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFuelCan() {
+    const { x: cx, y: cy } = ctr(fuelPos.x, fuelPos.y);
+    const pulse = 1 + Math.sin(Date.now() / 350) * 0.08;
+    const r = CELL * 0.38 * pulse;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.shadowColor = '#FFD700';
+    ctx.shadowBlur  = 12;
+    ctx.fillStyle   = '#FFD700';
+    ctx.strokeStyle = '#cc8800';
+    ctx.lineWidth   = 1.5;
+
+    ctx.beginPath(); roundRect(-r*0.65,-r*0.90,r*1.30,r*1.70,3); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); roundRect(-r*0.25,-r*1.28,r*0.50,r*0.42,2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#cc8800';
+    ctx.beginPath(); roundRect(r*0.30,-r*0.68,r*0.44,r*0.24,2); ctx.fill();
+
+    ctx.shadowBlur   = 0;
+    ctx.fillStyle    = '#883300';
+    ctx.font         = `bold ${Math.round(r * 1.1)}px sans-serif`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('⚡', 0, r * 0.15);
+    ctx.restore();
+  }
+
+  function drawPlane() {
+    const { x: cx, y: cy } = ctr(plane.x, plane.y);
+    const angle    = Math.atan2(currentDir.y, currentDir.x);
+    const crashing = state === 'crashing';
+    const s = CELL * 0.42;
+
+    let sx = 0, sy = 0;
+    if (crashing) {
+      const shake = Math.min(crashTimer * 7, 10);
+      sx = (Math.random() - 0.5) * shake;
+      sy = (Math.random() - 0.5) * shake;
+    }
+
+    ctx.save();
+    ctx.translate(cx + sx, cy + sy);
+    ctx.rotate(angle);
+
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle   = '#000';
+    ctx.beginPath();
+    ctx.ellipse(s*0.2, s*0.55, s*2.4, s*0.5, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    const body = crashing ? '#661100' : '#cc1a00';
+    const wing = crashing ? '#440d00' : '#a81500';
+    const nose = crashing ? '#ff4400' : '#ff5522';
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth   = 0.8;
+
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo( s*2.0,0); ctx.lineTo(s*1.3,s*0.33);
+    ctx.lineTo(-s*2.0,s*0.33); ctx.lineTo(-s*2.0,-s*0.33);
+    ctx.lineTo( s*1.3,-s*0.33); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = wing;
+    for (const sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s*0.6,0); ctx.lineTo(-s*0.4,sign*s*2.0);
+      ctx.lineTo(-s*0.9,sign*s*2.0); ctx.lineTo(-s*1.3,0);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+
+    for (const sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-s*1.5,0); ctx.lineTo(-s*1.9,sign*s*1.0);
+      ctx.lineTo(-s*2.15,0); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+
+    ctx.fillStyle = nose;
+    ctx.beginPath();
+    ctx.ellipse(s*2.1, 0, s*0.55, s*0.28, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = crashing ? '#ff6600' : 'rgba(255,180,160,0.75)';
+    ctx.beginPath();
+    ctx.ellipse(s*1.0, 0, s*0.44, s*0.20, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    if (crashing && crashTimer > 0.35) {
+      ctx.globalAlpha = Math.min(1, (crashTimer - 0.35) * 1.6);
+      ctx.font         = `${Math.round(s * 2.2)}px sans-serif`;
+      ctx.textAlign    = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔥', -s * 0.4, 0);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+
+  // ── Game loop ──────────────────────────────────────────────
+  function loop(ts) {
+    if (lastTs === null) lastTs = ts;
+    const dt = Math.min((ts - lastTs) / 1000, 0.05);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ── Boot ───────────────────────────────────────────────────
+  elStartBest.textContent = highScore > 0 ? `Best: ${highScore}` : '';
+  elStartCtrl.textContent = isTouch ? 'SWIPE TO STEER' : 'PRESS ANY KEY OR CLICK TO FLY';
+  document.getElementById('start-prompt').textContent = isTouch ? '▶ TAP TO FLY' : '▶ CLICK TO FLY';
+  elBest.textContent = `Best: ${highScore}`;
+
+  requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
